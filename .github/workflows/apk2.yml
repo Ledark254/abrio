@@ -1,0 +1,28 @@
+name: apk2
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -o -q "$(ls *.zip | head -1)"
+      - run: sed -i 's/targetSdk 35/targetSdk 34/' app/build.gradle
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - run: |
+          sudo apt-get update && sudo apt-get install -y libboost-dev
+          mkdir -p "$RUNNER_TEMP/boost" && cp -r /usr/include/boost "$RUNNER_TEMP/boost/"
+          echo "BOOST_INC=$RUNNER_TEMP/boost" >> "$GITHUB_ENV"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "ndk;27.2.12479018" "cmake;3.22.1" >/dev/null || true
+          bash tools/prepare.sh
+      - run: |
+          set -o pipefail
+          gradle --no-daemon --stacktrace assembleDebug 2>&1 | tee build.log
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep lib/arm64-v8a/libabrio.so
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: build-log, path: build.log }
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: app/build/outputs/apk/debug/app-debug.apk }
